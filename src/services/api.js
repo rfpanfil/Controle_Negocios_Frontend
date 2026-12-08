@@ -1,7 +1,13 @@
 import axios from 'axios';
 
 const getBaseURL = () => {
-  return import.meta.env.VITE_API_URL || 'http://localhost:8003';
+  if (typeof window !== 'undefined') {
+    const host = window.location.hostname;
+    if (host.endsWith('.workers.dev') || host.endsWith('.vercel.app')) {
+      return '/api';
+    }
+  }
+  return import.meta.env.VITE_API_URL || (import.meta.env.DEV ? 'http://localhost:8003' : '/api');
 };
 
 export const baseURL = getBaseURL();

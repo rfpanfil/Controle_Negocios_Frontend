@@ -1,0 +1,70 @@
+name: Build Static Dist for Orange Pi
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-dist-branch
+  cancel-in-progress: false
+
+jobs:
+  build-and-publish-dist:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install dependencies
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci
+          else
+            npm install
+          fi
+
+      - name: Build production bundle (same-origin /api)
+        env:
+          VITE_API_URL: /api
+        run: npm run build
+
+      - name: Publish dist/ to dist-build branch (fast-forward)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          test -f dist/index.html
+          rm -rf /tmp/dist-repo
+          mkdir -p /tmp/dist-repo
+          cd /tmp/dist-repo
+          git init
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote add origin "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+
+          if git ls-remote --exit-code --heads origin dist-build >/dev/null 2>&1; then
+            git fetch origin dist-build
+            git checkout -B dist-build FETCH_HEAD
+            git rm -rf --ignore-unmatch .
+          else
+            git checkout --orphan dist-build
+          fi
+
+          cp -a "${GITHUB_WORKSPACE}/dist/." .
+          git add -A
+          if ! git diff --cached --quiet; then
+            git commit -m "build(dist): ${GITHUB_SHA::7}"
+            git push origin dist-build
+          else
+            echo "Sem mudancas em dist/, nada para publicar."
+          fi
